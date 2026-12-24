@@ -7,6 +7,7 @@ import { coachenSettings, videoSettings, youtubeSettings } from './settings.js';
 import { field, h, header, toast } from './ui.js';
 import { applyUpdate, updateWaiting } from './update.js';
 import { VERSION } from './version.js';
+import { zoomLabel } from './zoom.js';
 import * as youtube from './youtube.js';
 
 const isIphone = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -63,7 +64,10 @@ export async function moreView({ redraw }) {
       hasUpdate
         ? h('button', { className: 'primary', onclick: applyUpdate }, 'Uppdatera nu')
         : h('button', { onclick: checkForUpdate }, 'Sök efter uppdatering'),
-      h('p', { className: 'sub' }, `Installerad: ${isInstalled() ? 'ja' : 'nej'}. Inspelningsformat: ${recordingType() ?? 'stöds inte'}.`)),
+      h('p', { className: 'sub' }, `Installerad: ${isInstalled() ? 'ja' : 'nej'}. Inspelningsformat: ${recordingType() ?? 'stöds inte'}.`),
+      h('p', { className: 'sub' }, settings.zoomRange
+        ? `Kamerans zoom i webbläsaren: ${settings.zoomRange.map(zoomLabel).join(' till ')}.`
+        : 'Kamerans zoom visas här när du har öppnat kameran, om webbläsaren kan styra den.')),
   ].filter(Boolean);
 }
 

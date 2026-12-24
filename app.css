@@ -130,7 +130,8 @@ body:has(.camera) #toast { bottom: auto; top: calc(80px + env(safe-area-inset-to
 .record.on { padding: 20px; }
 /* Liggande telefon: kontrollerna i en smal kolumn, så att bilden får mest plats. */
 @media (orientation: landscape) and (max-height: 520px) {
-  .camera-bottom { inset: 0 0 0 auto; width: 230px; display: flex; flex-direction: column; padding-top: 12px; }
+  :root { --column: calc(230px + env(safe-area-inset-right)); }
+  .camera-bottom { inset: 0 0 0 auto; width: var(--column); display: flex; flex-direction: column; padding-top: 12px; padding-left: 0; }
   .camera-racers { flex: 1; min-height: 0; overflow-y: auto; }
   .camera-racers .chips { flex-wrap: wrap; overflow: visible; padding: 4px 10px; }
   .camera-wheel { inset: 0 100% 0 auto; align-items: center; }
@@ -141,8 +142,8 @@ body:has(.camera) #toast { bottom: auto; top: calc(80px + env(safe-area-inset-to
   .record { grid-row: 1; grid-column: 1 / -1; width: 76px; height: 76px; }
   .round { width: 100%; min-height: 48px; font-size: 14px; padding: 4px; }
   /* Till vänster om hjulet och åkarna, så att nästa åkare går att välja direkt. */
-  body:has(.camera) #toast { left: calc(12px + env(safe-area-inset-left)); right: 390px; }
-  .camera-top { right: 230px; padding-right: 12px; }
+  body:has(.camera) #toast { left: calc(12px + env(safe-area-inset-left)); right: calc(var(--column) + 160px); }
+  .camera-top { right: var(--column); padding-right: 12px; }
   .camera-top strong { font-size: 20px; }
 }
 

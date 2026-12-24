@@ -13,7 +13,6 @@ const UNDO_MS = 10000;
 /** Under den här nivån stoppas inspelningen, så att klippet hinner sparas innan telefonen dör. */
 const CRITICAL_BATTERY = 3;
 const LOW_BATTERY = 15;
-const MAX_ZOOM = 10;
 
 const CAMERA_ERRORS = {
   NotAllowedError: 'Appen får inte använda kameran. Tillåt kameran för sidan i telefonens inställningar och försök igen.',
@@ -205,10 +204,12 @@ export async function cameraView({ id, signal }) {
       camera.track.addEventListener('ended', async () => { await stop(); close(); start(); });
       if (camera.zoom) {
         const { min, max } = camera.zoom;
+        // Visas under Mer.
+        videoSettings.set({ zoomRange: [min, max] });
         const before = zoom?.ratio;
         zoom?.close();
         zoom = zoomControl({
-          min, max: Math.min(max, Math.max(MAX_ZOOM, min)), ratio: camera.settings().zoom ?? 1, onZoom: (ratio) => camera?.setZoom(ratio),
+          min, max, ratio: camera.settings().zoom ?? 1, onZoom: (ratio) => camera?.setZoom(ratio),
         });
         if (before) zoom.set(before);
         wheel.replaceChildren(zoom.wheel);

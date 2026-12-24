@@ -1,6 +1,6 @@
 // Gör att appen startar utan nät. Klippen ligger i IndexedDB och rörs aldrig härifrån.
 // VERSION och FILES skrivs av `npm run version`. Ändra dem inte för hand.
-const VERSION = '04551130';
+const VERSION = '1aee380e';
 const FILES = ["./","index.html","app.css","manifest.webmanifest","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","js/app.js","js/camera.js","js/clip.js","js/coachen.js","js/config.js","js/db.js","js/domain.js","js/drawing.js","js/editor.js","js/gestures.js","js/jobs.js","js/media.js","js/more.js","js/mp4.js","js/panels.js","js/racers.js","js/recorder.js","js/sessions.js","js/settings.js","js/sslk.js","js/still.js","js/ui.js","js/update.js","js/version.js","js/youtube.js","js/zoom.js"];
 
 const PREFIX = 'alpinecam-';
