@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AlpineCam</title>
+<meta name="description" content="Filma åkare på alpin träning. Varje klipp märks med åkare och pass.">
+<meta name="theme-color" content="#0D47A1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AlpineCam">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="view"></main>
+<nav id="nav" aria-label="Huvudmeny">
+  <a href="#/">Pass</a><a href="#/akare">Åkare</a><a href="#/mer">Mer</a>
+</nav>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<noscript>AlpineCam behöver JavaScript.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
