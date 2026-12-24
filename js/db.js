@@ -35,7 +35,12 @@ function open() {
           groups.put({ name, club: '', color: GROUP_COLORS[i % GROUP_COLORS.length] }));
       };
     };
-    r.onblocked = () => reject(new Error('AlpineCam är öppen i en annan flik. Stäng den och försök igen.'));
+    // En flik med en äldre version kan hålla på att laddas om. Vänta på den en stund.
+    r.onblocked = () => setTimeout(() => {
+      if (r.readyState === 'done') return;
+      opening = undefined;
+      reject(new Error('AlpineCam är öppen i en annan flik. Stäng den och försök igen.'));
+    }, 5000);
     r.onsuccess = () => {
       // iOS kan stänga databasen när appen ligger i bakgrunden. Öppna den då igen vid nästa anrop.
       r.result.onclose = () => { opening = undefined; };

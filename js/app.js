@@ -5,8 +5,8 @@ import { groupEditView, racerEditView, racersView } from './racers.js';
 import { cameraView } from './camera.js';
 import { clipView } from './clip.js';
 import { probe } from './media.js';
-import { isRunning } from './jobs.js';
 import { moreView } from './more.js';
+import { watchForUpdates } from './update.js';
 import { finishLogin } from './youtube.js';
 
 const ROUTES = [
@@ -67,30 +67,6 @@ const notFound = () => [header('Finns inte', '#/'), h('p', { className: 'pad' },
 
 window.addEventListener('hashchange', () => { window.scrollTo(0, 0); render(); });
 
-// ---------- Nya versioner ----------
-
-/** Den nya versionen väntar tills man trycker, så att en inspelning eller uppladdning inte avbryts. */
-async function watchForUpdates() {
-  const registration = await navigator.serviceWorker.register('sw.js');
-  const offer = (worker) => toast('Det finns en ny version av appen.', {
-    label: 'Uppdatera',
-    run: () => {
-      if (isRunning('youtube') || isRunning('coachen')) { toast('Vänta tills uppladdningen är klar.'); return; }
-      navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
-      worker.postMessage('uppdatera');
-    },
-  }, 60000);
-  if (registration.waiting && navigator.serviceWorker.controller) offer(registration.waiting);
-  registration.addEventListener('updatefound', () => {
-    const worker = registration.installing;
-    worker.addEventListener('statechange', () => {
-      if (worker.state === 'installed' && navigator.serviceWorker.controller) offer(worker);
-    });
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) registration.update().catch(() => { /* inget nät */ });
-  });
-}
 if ('serviceWorker' in navigator) watchForUpdates().catch((e) => console.warn('Offline-stödet startade inte', e));
 
 const loginMessage = finishLogin();

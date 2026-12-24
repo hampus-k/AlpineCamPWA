@@ -5,6 +5,8 @@ import { syncButton, syncMessage } from './panels.js';
 import { recordingType } from './recorder.js';
 import { coachenSettings, videoSettings, youtubeSettings } from './settings.js';
 import { field, h, header, toast } from './ui.js';
+import { applyUpdate, updateWaiting } from './update.js';
+import { VERSION } from './version.js';
 import * as youtube from './youtube.js';
 
 const isIphone = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -17,6 +19,17 @@ export async function moreView({ redraw }) {
     h('option', { value, selected: settings[key] === value }, label)));
 
   const { quota, usage } = await navigator.storage?.estimate?.() ?? {};
+  const hasUpdate = await updateWaiting();
+  const checkForUpdate = async (e) => {
+    e.target.disabled = true;
+    try {
+      if (await updateWaiting(true)) { redraw(); return; }
+      toast('Du har den senaste versionen.');
+    } catch {
+      toast('Det gick inte att söka. Kontrollera nätet.');
+    }
+    e.target.disabled = false;
+  };
   const persisted = await navigator.storage?.persisted?.() ?? false;
   const protect = async () => {
     const ok = await navigator.storage?.persist?.();
@@ -45,7 +58,11 @@ export async function moreView({ redraw }) {
       h('p', {}, persisted ? 'Skyddad mot automatisk rensning: ja.' : 'Skyddad mot automatisk rensning: nej.'),
       !persisted && h('button', { onclick: protect }, 'Skydda klippen')),
     h('section', { className: 'pad stack' },
-      h('h2', {}, 'Telefonen'),
+      h('h2', {}, 'Appen'),
+      h('p', {}, `Version ${VERSION}.${hasUpdate ? ' Det finns en nyare.' : ''}`),
+      hasUpdate
+        ? h('button', { className: 'primary', onclick: applyUpdate }, 'Uppdatera nu')
+        : h('button', { onclick: checkForUpdate }, 'Sök efter uppdatering'),
       h('p', { className: 'sub' }, `Installerad: ${isInstalled() ? 'ja' : 'nej'}. Inspelningsformat: ${recordingType() ?? 'stöds inte'}.`)),
   ].filter(Boolean);
 }

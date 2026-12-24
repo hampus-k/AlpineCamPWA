@@ -79,6 +79,6 @@ test('inspelningstid ur filmen: Apples tid går före filhuvudets', async () => 
   assert.equal(await recordedAt(new Blob(['inte en film alls'])), null);
 });
 
-test('sw.js är uppdaterad (kör npm run version)', () => {
-  assert.equal(build(), readFileSync(new URL('../sw.js', import.meta.url), 'utf8'));
+test('versionen är uppdaterad (kör npm run version)', () => {
+  for (const [file, content] of Object.entries(build())) assert.equal(content, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
 });

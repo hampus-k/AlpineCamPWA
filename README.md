@@ -40,7 +40,7 @@ Kameran kräver https, utom på localhost.
 | `js/jobs.js`, `js/panels.js` | Arbeten som fortsätter när man byter vy, och panelerna som visar dem |
 | `js/config.js`, `js/settings.js` | Adresser och klient-id, och inställningar som sparas på telefonen |
 | `js/camera.js`, `js/clip.js`, `js/sessions.js`, `js/racers.js`, `js/more.js` | Vyerna |
-| `sw.js` | Gör att appen startar utan nät |
+| `sw.js`, `js/update.js` | Gör att appen startar utan nät, och byter till nya versioner |
 
 ## Inställningar utanför appen
 
