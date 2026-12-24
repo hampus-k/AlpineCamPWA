@@ -1,7 +1,7 @@
 // SSLK Coachen: inloggning, hämtning av åkare och pass, och publicering av filmer och analyser.
 // Reglerna finns i sslk.js.
 
-import { COACHEN_URL } from './config.js';
+import { COACHEN_URL, OLD_COACHEN_URLS } from './config.js';
 import * as db from './db.js';
 import { fullName, isoDate, mergeStartOrder } from './domain.js';
 import { isRunning, keepingAwake, setJob } from './jobs.js';
@@ -22,6 +22,10 @@ export class CoachenError extends Error {
     this.status = status;
   }
 }
+
+// Bara en egen adress sparas, så att telefonen följer med när standardadressen byts.
+const ownAddress = (url) => ([COACHEN_URL, ...OLD_COACHEN_URLS].includes(url) ? '' : url);
+coachenSettings.set({ url: ownAddress(coachenSettings.get().url) });
 
 export const isLoggedIn = () => Boolean(coachenSettings.get().token);
 
@@ -52,7 +56,7 @@ const remove = (path) => request('DELETE', path).catch((e) => { if (e.status !==
 
 export async function login({ url, username, password }) {
   const address = url.trim().replace(/\/+$/, '');
-  coachenSettings.set({ url: address && !/^https?:\/\//.test(address) ? `https://${address}` : address, token: null });
+  coachenSettings.set({ url: ownAddress(address && !/^https?:\/\//.test(address) ? `https://${address}` : address), token: null });
   const me = await request('POST', '/api/auth/login', { username: username.trim().toLowerCase(), password });
   if (!me?.token) throw new CoachenError(500, 'SSLK Coachen är inte uppdaterad för webbappen än.');
   coachenSettings.set({ username: me.username, token: me.token, expired: false });
