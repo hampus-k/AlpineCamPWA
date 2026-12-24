@@ -28,12 +28,25 @@ export async function openCamera({ height, fps }) {
   });
   const track = stream.getVideoTracks()[0];
   const zoom = track.getCapabilities?.().zoom;
+  let wanted = null;
+  let zooming = false;
   return {
     stream,
     track,
     settings: () => track.getSettings(),
     zoom: zoom?.max > zoom?.min ? zoom : null,
-    setZoom: (value) => track.applyConstraints({ advanced: [{ zoom: value }] }).catch(() => {}),
+    /** Ett anrop i taget, så att kameran inte släpar efter när man drar i hjulet. */
+    async setZoom(value) {
+      wanted = value;
+      if (zooming) return;
+      zooming = true;
+      while (wanted != null) {
+        const next = wanted;
+        wanted = null;
+        try { await track.applyConstraints({ advanced: [{ zoom: next }] }); } catch { /* kameran är stängd */ }
+      }
+      zooming = false;
+    },
     close: () => stream.getTracks().forEach((t) => t.stop()),
   };
 }

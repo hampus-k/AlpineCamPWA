@@ -1,7 +1,7 @@
 // Gör att appen startar utan nät. Klippen ligger i IndexedDB och rörs aldrig härifrån.
 // VERSION och FILES skrivs av `npm run version`. Ändra dem inte för hand.
-const VERSION = '3ced8677';
-const FILES = ["./","index.html","app.css","manifest.webmanifest","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","js/app.js","js/camera.js","js/clip.js","js/db.js","js/domain.js","js/media.js","js/more.js","js/mp4.js","js/racers.js","js/recorder.js","js/sessions.js","js/settings.js","js/ui.js"];
+const VERSION = '6f973731';
+const FILES = ["./","index.html","app.css","manifest.webmanifest","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","js/app.js","js/camera.js","js/clip.js","js/coachen.js","js/config.js","js/db.js","js/domain.js","js/drawing.js","js/editor.js","js/gestures.js","js/jobs.js","js/media.js","js/more.js","js/mp4.js","js/panels.js","js/racers.js","js/recorder.js","js/sessions.js","js/settings.js","js/sslk.js","js/still.js","js/ui.js","js/youtube.js","js/zoom.js"];
 
 const PREFIX = 'alpinecam-';
 
@@ -20,6 +20,8 @@ self.addEventListener('activate', (event) => {
     await self.clients.claim();
   })());
 });
+
+self.addEventListener('message', ({ data }) => { if (data === 'uppdatera') self.skipWaiting(); });
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);

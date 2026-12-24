@@ -1,9 +1,9 @@
 // Regler utan koppling till webbläsaren. Samma beteende som paketet `domain` i Android-appen.
 
 export const DISCIPLINES = {
-  SL: { label: 'Slalom', code: 'SL' },
-  GS: { label: 'Storslalom', code: 'GS' },
-  SG: { label: 'Super-G', code: 'SG' },
+  SL: { label: 'SL', code: 'SL' },
+  GS: { label: 'GS', code: 'GS' },
+  SG: { label: 'SG', code: 'SG' },
   FREE: { label: 'Fri åkning', code: 'fri' },
   OTHER: { label: 'Övrigt', code: 'ovrigt' },
 };
@@ -138,10 +138,30 @@ export function formatBytes(bytes) {
   return `${Math.max(1, Math.round(bytes / 1e3))} kB`;
 }
 
-/** Passen i startsidans ordning: dagens, kommande i tidsordning, sedan tidigare med senaste först. */
-export function sortSessions(sessions, today) {
-  const rank = (s) => (s.date === today ? 0 : s.date > today ? 1 : 2);
-  return [...sessions].sort((a, b) => rank(a) - rank(b)
-    || (rank(a) === 1 ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date))
-    || b.id - a.id);
+/** Passen uppdelade för startsidan: dagens och kommande i tidsordning, tidigare med det senaste först. */
+export function splitSessions(sessions, today) {
+  const key = (s) => s.date + (s.startTime ?? '');
+  const sorted = [...sessions].sort((a, b) => key(a).localeCompare(key(b)) || a.id - b.id);
+  return {
+    today: sorted.filter((s) => s.date === today),
+    upcoming: sorted.filter((s) => s.date > today),
+    past: sorted.filter((s) => s.date < today).reverse(),
+  };
+}
+
+/** De valda åkarna: först de som redan har en plats i startordningen, sedan de nya i bokstavsordning. */
+export function mergeStartOrder(current, chosen, racers) {
+  const kept = current.filter((id) => chosen.includes(id));
+  const added = racers.filter((r) => chosen.includes(r.id) && !kept.includes(r.id)).sort(byName);
+  return [...kept, ...added.map((r) => r.id)];
+}
+
+/** Flyttar en åkare ett steg i startordningen. */
+export function moveInOrder(ids, id, delta) {
+  const from = ids.indexOf(id);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= ids.length) return ids;
+  const result = [...ids];
+  [result[from], result[to]] = [result[to], result[from]];
+  return result;
 }

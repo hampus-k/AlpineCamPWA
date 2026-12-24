@@ -48,10 +48,18 @@ test('nästa åkare går runt, okänd ligger kvar', () => {
   assert.equal(d.nextRacer([1, 2], null), null);
 });
 
-test('passen sorteras som på Android', () => {
-  const s = (id, date) => ({ id, date });
-  const sorted = d.sortSessions([s(1, '2026-12-20'), s(2, '2026-12-28'), s(3, '2026-12-24'), s(4, '2026-12-26'), s(5, '2026-12-22')], '2026-12-24');
-  assert.deepEqual(sorted.map((x) => x.id), [3, 4, 2, 5, 1]);
+test('passen delas upp i dagens, kommande och tidigare', () => {
+  const s = (id, date, startTime) => ({ id, date, startTime });
+  const { today, upcoming, past } = d.splitSessions([s(1, '2026-12-20'), s(2, '2026-12-28'), s(3, '2026-12-24', '14:00'),
+    s(4, '2026-12-26'), s(5, '2026-12-22'), s(6, '2026-12-24', '09:00')], '2026-12-24');
+  assert.deepEqual([today, upcoming, past].map((list) => list.map((x) => x.id)), [[6, 3], [4, 2], [5, 1]]);
+});
+
+test('startordningen behålls när deltagarna ändras', () => {
+  const racers = [{ id: 1, lastName: 'Ö' }, { id: 2, lastName: 'B' }, { id: 3, lastName: 'A' }, { id: 4, lastName: 'C' }].map((r) => ({ firstName: '', ...r }));
+  assert.deepEqual(d.mergeStartOrder([1, 4], [1, 2, 3], racers), [1, 3, 2]);
+  assert.deepEqual(d.moveInOrder([1, 2, 3], 3, -1), [1, 3, 2]);
+  assert.deepEqual(d.moveInOrder([1, 2, 3], 1, -1), [1, 2, 3]);
 });
 
 const box = (type, body) => {

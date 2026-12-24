@@ -1,13 +1,19 @@
 import * as db from './db.js';
 import { formatBytes, formatDuration, fullName, nextRacer } from './domain.js';
+import { gestures } from './gestures.js';
 import { importFile, measureFps } from './media.js';
 import { openCamera, recordingType, startRecording, takePhoto } from './recorder.js';
-import { participantsOf } from './sessions.js';
+import { groupColors, participantsOf } from './sessions.js';
 import { videoSettings } from './settings.js';
-import { filePicker, h, racerChips, toast } from './ui.js';
+import { dot, filePicker, h, racerChips, toast } from './ui.js';
+import { zoomControl } from './zoom.js';
 
 const LOW_STORAGE_BYTES = 2e9;
 const UNDO_MS = 10000;
+/** Under den här nivån stoppas inspelningen, så att klippet hinner sparas innan telefonen dör. */
+const CRITICAL_BATTERY = 3;
+const LOW_BATTERY = 15;
+const MAX_ZOOM = 10;
 
 const CAMERA_ERRORS = {
   NotAllowedError: 'Appen får inte använda kameran. Tillåt kameran för sidan i telefonens inställningar och försök igen.',
@@ -19,6 +25,7 @@ export async function cameraView({ id, signal }) {
   const session = await db.get('sessions', id);
   if (!session) return null;
   const racers = await participantsOf(session);
+  const colorOf = await groupColors();
   const ids = racers.map((r) => r.id);
   if (session.status !== 'ONGOING') await db.update('sessions', id, { status: 'ONGOING' });
 
@@ -36,15 +43,19 @@ export async function cameraView({ id, signal }) {
   const clock = h('span', { className: 'clock', hidden: true });
   const message = h('div', { className: 'camera-message', hidden: true });
   const chips = h('div', { className: 'camera-racers' });
-  const zoom = h('input', { type: 'range', className: 'zoom', ariaLabel: 'Zoom', hidden: true, oninput: () => camera?.setZoom(Number(zoom.value)) });
+  const wheel = h('div', { className: 'camera-wheel' });
+  const steps = h('div', { className: 'camera-steps' });
+  let zoom = null;
   const record = h('button', { className: 'record', ariaLabel: 'Starta inspelning', disabled: true, onclick: () => toggle() });
   const photo = h('button', { className: 'round', disabled: true, onclick: () => snap() }, 'Foto');
 
   function select(racerId) {
     selected = racerId;
     const racer = racers.find((r) => r.id === racerId);
-    name.textContent = racer ? fullName(racer) : 'Okänd åkare';
-    const strip = racerChips(racers, selected, select);
+    const color = racer && colorOf(racer);
+    name.replaceChildren(...(color ? [dot(color)] : []), racer ? fullName(racer) : 'Okänd åkare',
+      ...(racer?.groups.length ? [h('small', {}, racer.groups.join(', '))] : []));
+    const strip = racerChips(racers, selected, select, colorOf);
     const scroll = chips.firstChild?.scrollLeft ?? 0;
     chips.replaceChildren(strip);
     strip.scrollLeft = scroll;
@@ -66,6 +77,7 @@ export async function cameraView({ id, signal }) {
   async function toggle() {
     if (recording) { await stop(); return; }
     if (busy || !camera) return;
+    if (batteryIsCritical()) { toast('Batteriet är nästan slut. Ladda telefonen först.'); return; }
     busy = true;
     record.disabled = true;
     try {
@@ -124,18 +136,35 @@ export async function cameraView({ id, signal }) {
     }
   }
 
+  // Bara Chrome på Android berättar om batteriet.
+  let battery = null;
+  const batteryLevel = () => Math.round(battery.level * 100);
+  const batteryIsCritical = () => Boolean(battery) && !battery.charging && batteryLevel() <= CRITICAL_BATTERY;
+  navigator.getBattery?.().then((b) => {
+    if (signal.aborted) return;
+    battery = b;
+    const changed = () => {
+      showInfo();
+      if (recording && batteryIsCritical()) { toast('Batteriet är nästan slut. Klippet sparas.'); stop(); }
+    };
+    battery.addEventListener('levelchange', changed, { signal });
+    changed();
+  }).catch(() => {});
+
   let measured;
+  let lowStorage = false;
   let storage = '';
   function showInfo() {
     if (!camera) return;
     const s = camera.settings();
-    info.textContent = [`${s.width}×${s.height}`, `${measured ?? '–'} bilder/s`, storage].filter(Boolean).join(' · ');
+    info.textContent = [`${s.width}×${s.height}`, `${measured ?? '–'} bilder/s`, storage, battery && `${batteryLevel()} % batteri`]      .filter(Boolean).join(' · ');
+    info.classList.toggle('low', lowStorage || (battery && batteryLevel() <= LOW_BATTERY));
   }
   async function showStorage() {
     const { quota, usage } = await navigator.storage?.estimate?.() ?? {};
     const free = quota - usage;
     storage = free >= 0 ? `${free < LOW_STORAGE_BYTES ? 'Bara ' : ''}${formatBytes(free)} ledigt` : '';
-    info.classList.toggle('low', free < LOW_STORAGE_BYTES);
+    lowStorage = free < LOW_STORAGE_BYTES;
     showInfo();
   }
 
@@ -144,15 +173,22 @@ export async function cameraView({ id, signal }) {
     message.hidden = true;
     try {
       if (!navigator.mediaDevices?.getUserMedia || !recordingType()) throw new DOMException('', 'NotSupportedError');
-      const opened = await openCamera(videoSettings());
+      const opened = await openCamera(videoSettings.get());
       if (signal.aborted || document.hidden) { opened.close(); return; }
       camera = opened;
       video.srcObject = camera.stream;
       await video.play().catch(() => {});
       camera.track.addEventListener('ended', async () => { await stop(); close(); start(); });
       if (camera.zoom) {
-        Object.assign(zoom, { min: camera.zoom.min, max: Math.min(camera.zoom.max, 10), step: 0.1, hidden: false });
-        zoom.value = camera.settings().zoom ?? 1;
+        const { min, max } = camera.zoom;
+        const before = zoom?.ratio;
+        zoom?.close();
+        zoom = zoomControl({
+          min, max: Math.min(max, Math.max(MAX_ZOOM, min)), ratio: camera.settings().zoom ?? 1, onZoom: (ratio) => camera?.setZoom(ratio),
+        });
+        if (before) zoom.set(before);
+        wheel.replaceChildren(zoom.wheel);
+        steps.replaceChildren(...zoom.steps);
       }
       record.disabled = false;
       photo.disabled = false;
@@ -184,6 +220,7 @@ export async function cameraView({ id, signal }) {
     if (document.hidden) { await stop(); close(); } else { keepAwake(); start(); }
   }, { signal });
   signal.addEventListener('abort', async () => {
+    zoom?.close();
     wakeLock?.release();
     await stop();
     close();
@@ -203,6 +240,7 @@ export async function cameraView({ id, signal }) {
     },
   });
 
+  gestures(video, { onZoom: ({ factor }) => zoom?.set(zoom.ratio * factor) });
   select(selected);
   keepAwake();
   start();
@@ -212,6 +250,6 @@ export async function cameraView({ id, signal }) {
     h('div', { className: 'camera-top' },
       h('a', { href: `#/pass/${id}`, className: 'back', ariaLabel: 'Tillbaka till passet' }, '‹'),
       h('div', {}, name, info), clock),
-    h('div', { className: 'camera-bottom' }, zoom, chips,
+    h('div', { className: 'camera-bottom' }, wheel, steps, chips,
       h('div', { className: 'camera-buttons' }, photo, record, native)));
 }

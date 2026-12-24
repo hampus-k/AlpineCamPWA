@@ -2,11 +2,13 @@
 // så att listor kan läsas utan att filmerna laddas. En inspelning sparas bit för bit medan den pågår
 // och överlever därför att appen dör.
 
-import { assignRuns } from './domain.js';
+import { assignRuns, mergeStartOrder } from './domain.js';
 
-const STORES = ['racers', 'sessions', 'clips', 'parts'];
+const STORES = ['racers', 'groups', 'sessions', 'clips', 'parts', 'analyses', 'deletions'];
+// Färger med hög kontrast som syns i solljus.
+export const GROUP_COLORS = ['#E53935', '#1E88E5', '#43A047', '#FDD835', '#8E24AA', '#FB8C00', '#00ACC1', '#6D4C41'];
 
-const request = (r) => new Promise((resolve, reject) => {
+export const request = (r) => new Promise((resolve, reject) => {
   r.onsuccess = () => resolve(r.result);
   r.onerror = () => reject(r.error);
 });
@@ -14,17 +16,31 @@ const request = (r) => new Promise((resolve, reject) => {
 let opening;
 function open() {
   opening ??= new Promise((resolve, reject) => {
-    const r = indexedDB.open('alpinecam', 1);
-    r.onupgradeneeded = () => {
+    const r = indexedDB.open('alpinecam', 2);
+    r.onupgradeneeded = ({ oldVersion }) => {
       const db = r.result;
-      db.createObjectStore('racers', { keyPath: 'id', autoIncrement: true });
-      db.createObjectStore('sessions', { keyPath: 'id', autoIncrement: true });
-      db.createObjectStore('clips', { keyPath: 'id', autoIncrement: true }).createIndex('sessionId', 'sessionId');
-      db.createObjectStore('parts', { keyPath: ['clipId', 'seq'] });
+      const autoId = { keyPath: 'id', autoIncrement: true };
+      if (oldVersion < 1) {
+        db.createObjectStore('racers', autoId);
+        db.createObjectStore('sessions', autoId);
+        db.createObjectStore('clips', autoId).createIndex('sessionId', 'sessionId');
+        db.createObjectStore('parts', { keyPath: ['clipId', 'seq'] });
+      }
+      // Version 2: grupper med färg, åkaranalyser, och analyser att ta bort i SSLK Coachen.
+      const groups = db.createObjectStore('groups', { keyPath: 'name' });
+      db.createObjectStore('analyses', autoId).createIndex('clipId', 'clipId');
+      db.createObjectStore('deletions', { keyPath: 'sslkId' });
+      r.transaction.objectStore('racers').getAll().onsuccess = ({ target }) => {
+        [...new Set(target.result.flatMap((racer) => racer.groups))].forEach((name, i) =>
+          groups.put({ name, club: '', color: GROUP_COLORS[i % GROUP_COLORS.length] }));
+      };
     };
+    r.onblocked = () => reject(new Error('AlpineCam är öppen i en annan flik. Stäng den och försök igen.'));
     r.onsuccess = () => {
       // iOS kan stänga databasen när appen ligger i bakgrunden. Öppna den då igen vid nästa anrop.
       r.result.onclose = () => { opening = undefined; };
+      // En annan flik har en nyare version av appen.
+      r.result.onversionchange = () => { r.result.close(); opening = undefined; };
       resolve(r.result);
     };
     r.onerror = () => { opening = undefined; reject(r.error); };
@@ -33,7 +49,7 @@ function open() {
 }
 
 /** Kör `work` i en transaktion och väntar tills den är sparad. */
-async function tx(mode, work, stores = STORES) {
+export async function tx(mode, work, stores = STORES) {
   const start = (db) => db.transaction(stores, mode);
   let t;
   try {
@@ -86,7 +102,9 @@ async function renumber(s, sessionId) {
   const clips = await request(s('clips').index('sessionId').getAll(sessionId));
   const runs = assignRuns(clips);
   for (const c of clips) {
-    if (c.runNumber !== runs.get(c.id)) await request(s('clips').put({ ...c, runNumber: runs.get(c.id) }));
+    if (c.runNumber === runs.get(c.id)) continue;
+    // Åknumret står i filmens rubrik i SSLK Coachen.
+    await request(s('clips').put({ ...c, runNumber: runs.get(c.id), sslkNeedsUpdate: Boolean(c.sslkVideoId) }));
   }
 }
 
@@ -99,26 +117,51 @@ export const addClip = (clip) => tx('readwrite', async (s) => {
 export const updateClip = (id, change) => tx('readwrite', async (s) => {
   const clip = await request(s('clips').get(id));
   if (!clip) return null;
-  await request(s('clips').put({ ...clip, ...change }));
+  const moved = ['racerId', 'youtubeId'].some((key) => key in change && change[key] !== clip[key]);
+  const mark = moved && clip.sslkVideoId ? { sslkNeedsUpdate: true } : {};
+  await request(s('clips').put({ ...clip, ...mark, ...change }));
   await renumber(s, clip.sessionId);
   return request(s('clips').get(id));
 }, ['clips']);
 
+async function removeClip(s, id) {
+  await request(s('clips').delete(id));
+  await request(s('parts').delete(partsRange(id)));
+  for (const key of await request(s('analyses').index('clipId').getAllKeys(id))) await request(s('analyses').delete(key));
+}
+
 export const deleteClip = (id) => tx('readwrite', async (s) => {
   const clip = await request(s('clips').get(id));
   if (!clip) return;
-  await request(s('clips').delete(id));
-  await request(s('parts').delete(partsRange(id)));
+  await removeClip(s, id);
   await renumber(s, clip.sessionId);
-}, ['clips', 'parts']);
+}, ['clips', 'parts', 'analyses']);
 
 export const deleteSession = (id) => tx('readwrite', async (s) => {
-  for (const key of await request(s('clips').index('sessionId').getAllKeys(id))) {
-    await request(s('clips').delete(key));
-    await request(s('parts').delete(partsRange(key)));
-  }
+  for (const key of await request(s('clips').index('sessionId').getAllKeys(id))) await removeClip(s, key);
   await request(s('sessions').delete(id));
-}, ['clips', 'parts', 'sessions']);
+}, ['clips', 'parts', 'analyses', 'sessions']);
+
+// ---------- Åkare och grupper ----------
+
+/** Ser till att grupperna finns och returnerar dem med den stavning de redan har. */
+export async function ensureGroups(s, names, club) {
+  const groups = await request(s('groups').getAll());
+  const result = [];
+  for (const name of names) {
+    let group = groups.find((g) => g.name.toLowerCase() === name.toLowerCase());
+    if (!group) {
+      group = { name, club, color: GROUP_COLORS[groups.length % GROUP_COLORS.length] };
+      await request(s('groups').put(group));
+      groups.push(group);
+    }
+    result.push(group.name);
+  }
+  return [...new Set(result)];
+}
+
+export const saveRacer = (racer) => tx('readwrite', async (s) =>
+  request(s('racers').put({ ...racer, groups: await ensureGroups(s, racer.groups, racer.club) })), ['racers', 'groups']);
 
 /** Lägger till åkare från CSV. Samma namn och klubb uppdateras i stället för att skapas igen. */
 export const importRacers = (rows) => tx('readwrite', async (s) => {
@@ -127,13 +170,71 @@ export const importRacers = (rows) => tx('readwrite', async (s) => {
   let added = 0;
   for (const row of rows) {
     const old = existing.get(key(row));
-    const racer = { archived: false, ...old, ...row };
+    const groups = await ensureGroups(s, [...(old?.groups ?? []), ...row.groups], row.club);
+    const racer = old
+      ? { ...old, groups, birthYear: row.birthYear ?? old.birthYear }
+      : { ...row, groups, archived: false };
     racer.id = await request(s('racers').put(racer));
     if (!old) added++;
     existing.set(key(row), racer);
   }
   return { added, updated: rows.length - added };
-}, ['racers']);
+}, ['racers', 'groups']);
+
+/** Sparar en grupp. Byter den namn följer åkarna med. Returnerar false om namnet är upptaget. */
+export const saveGroup = (group, oldName) => tx('readwrite', async (s) => {
+  const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+  const names = await request(s('groups').getAllKeys());
+  if (names.some((n) => same(n, group.name) && n !== oldName)) return false;
+  if (oldName && oldName !== group.name) {
+    await request(s('groups').delete(oldName));
+    for (const r of await request(s('racers').getAll())) {
+      if (r.groups.includes(oldName)) await request(s('racers').put({ ...r, groups: r.groups.map((g) => (g === oldName ? group.name : g)) }));
+    }
+  }
+  await request(s('groups').put(group));
+  return true;
+}, ['racers', 'groups']);
+
+/** Tar bort en grupp om den är tom. Returnerar false om den har åkare. */
+export const deleteGroup = (name) => tx('readwrite', async (s) => {
+  if ((await request(s('racers').getAll())).some((r) => r.groups.includes(name))) return false;
+  await request(s('groups').delete(name));
+  return true;
+}, ['racers', 'groups']);
+
+// ---------- Pass ----------
+
+/** Byter deltagare. De som redan är med behåller sin plats, och nya läggs sist i bokstavsordning. */
+export const saveSession = (id, change, chosen) => tx('readwrite', async (s) => {
+  const old = id ? await request(s('sessions').get(id)) : null;
+  const racerIds = mergeStartOrder(old?.racerIds ?? [], chosen, await request(s('racers').getAll()));
+  const edited = old && [...old.racerIds].sort().join() !== [...racerIds].sort().join();
+  return request(s('sessions').put({ ...old, ...change, racerIds, ...(edited ? { participantsEdited: true } : {}) }));
+}, ['sessions', 'racers']);
+
+// ---------- Åkaranalyser ----------
+
+export const analysesOf = (clipId) =>
+  tx('readonly', (s) => request(s('analyses').index('clipId').getAll(clipId)), ['analyses']);
+
+/** Sparar en analys. Har den publicerats under tiden behålls kopplingen till SSLK Coachen. */
+export const saveAnalysis = (analysis) => tx('readwrite', async (s) => {
+  if (!await request(s('clips').get(analysis.clipId))) throw new Error('Klippet finns inte längre');
+  const now = analysis.id ? await request(s('analyses').get(analysis.id)) : null;
+  return request(s('analyses').put({ ...analysis, sslkId: now?.sslkId ?? null, sslkSent: now?.sslkSent ?? null }));
+}, ['clips', 'analyses']);
+
+/** Raderar en analys. Är den publicerad tas den bort i SSLK Coachen vid nästa publicering. */
+export const deleteAnalysis = (id) => tx('readwrite', async (s) => {
+  const analysis = await request(s('analyses').get(id));
+  if (!analysis) return;
+  const clip = await request(s('clips').get(analysis.clipId));
+  if (analysis.sslkId && clip) await request(s('deletions').put({ sslkId: analysis.sslkId, sessionId: clip.sessionId }));
+  await request(s('analyses').delete(id));
+}, ['clips', 'analyses', 'deletions']);
+
+export const remove = (store, key) => tx('readwrite', (s) => request(s(store).delete(key)), [store]);
 
 const lockName = (clipId) => `klipp-${clipId}`;
 
