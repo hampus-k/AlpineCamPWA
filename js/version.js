@@ -1,2 +1,2 @@
 // Skrivs av `npm run version`.
-export const VERSION = '3d4171f8';
+export const VERSION = '1a77c607';

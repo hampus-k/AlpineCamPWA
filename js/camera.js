@@ -21,6 +21,30 @@ const CAMERA_ERRORS = {
   NotReadableError: 'Kameran används av en annan app.',
 };
 
+/**
+ * Döljer telefonens fält runt appen så länge `signal` lever. Webbläsaren kräver ett tryck, så efter en
+ * tillbakasvepning döljs de igen vid nästa tryck på `view`. iPhone saknar stöd, och där ändras inget.
+ */
+function hideSystemBars(view, signal) {
+  const page = document.documentElement;
+  if (!page.requestFullscreen) return;
+  const enter = () => {
+    if (signal.aborted || document.fullscreenElement) return;
+    page.requestFullscreen({ navigationUI: 'hide' })
+      .then(() => { if (signal.aborted) leave(); })
+      .catch(() => { /* försöker igen vid nästa tryck */ });
+  };
+  const leave = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+  // Trycket på Filma räknas fortfarande när vyn visas.
+  enter();
+  view.addEventListener('click', enter);
+  signal.addEventListener('abort', leave);
+  // Fälten är svarta även när de syns, som resten av kameravyn.
+  const colors = [...document.querySelectorAll('meta[name=theme-color]')].map((meta) => [meta, meta.content]);
+  for (const [meta] of colors) meta.content = '#000000';
+  signal.addEventListener('abort', () => { for (const [meta, color] of colors) meta.content = color; });
+}
+
 export async function cameraView({ id, signal }) {
   const session = await db.get('sessions', id);
   if (!session) return null;
@@ -245,11 +269,13 @@ export async function cameraView({ id, signal }) {
   keepAwake();
   start();
 
-  return h('div', { className: 'camera' },
+  const view = h('div', { className: 'camera' },
     video, message,
     h('div', { className: 'camera-top' },
       h('a', { href: `#/pass/${id}`, className: 'back', ariaLabel: 'Tillbaka till passet' }, '‹'),
       h('div', {}, name, info), clock),
     h('div', { className: 'camera-bottom' }, wheel, steps, chips,
       h('div', { className: 'camera-buttons' }, photo, record, native)));
+  hideSystemBars(view, signal);
+  return view;
 }

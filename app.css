@@ -140,6 +140,8 @@ body:has(.camera) #toast { bottom: auto; top: calc(80px + env(safe-area-inset-to
   .camera-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 10px; justify-items: center; }
   .record { grid-row: 1; grid-column: 1 / -1; width: 76px; height: 76px; }
   .round { width: 100%; min-height: 48px; font-size: 14px; padding: 4px; }
+  /* Till vänster om hjulet och åkarna, så att nästa åkare går att välja direkt. */
+  body:has(.camera) #toast { left: calc(12px + env(safe-area-inset-left)); right: 390px; }
   .camera-top { right: 230px; padding-right: 12px; }
   .camera-top strong { font-size: 20px; }
 }
