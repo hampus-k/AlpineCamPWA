@@ -67,3 +67,7 @@ test('en analys skickas igen bara när något har ändrats', () => {
   assert.equal(sslk.analysisAction(sslk.wantedAnalysis({ ...sent, text: 'Bättre' }, clip, racer, session), sent), 'update');
   assert.equal(sslk.analysisAction(null, sent), 'delete');
 });
+
+test('dygnsgränsen stoppar uppladdningen, andra fel gäller bara klippet', () => {
+  assert.deepEqual(['uploadLimitExceeded', 'quotaExceeded', 'invalidTitle', null].map(sslk.isDailyLimit), [true, true, false, false]);
+});

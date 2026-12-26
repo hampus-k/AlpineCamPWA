@@ -7,7 +7,7 @@ import { GOOGLE_CLIENT_ID } from './config.js';
 import * as db from './db.js';
 import { isRunning, keepingAwake, setJob } from './jobs.js';
 import { youtubeSettings } from './settings.js';
-import { videoDescription, videoTitle } from './sslk.js';
+import { isDailyLimit, videoDescription, videoTitle } from './sslk.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/youtube.upload';
 const START_URL = 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';
@@ -60,9 +60,10 @@ export function finishLogin() {
 }
 
 class UploadError extends Error {
-  constructor(status, message) {
+  constructor(status, message, reason = null) {
     super(message);
     this.status = status;
+    this.reason = reason;
   }
 }
 
@@ -82,20 +83,18 @@ function send(method, url, { headers = {}, body = null, onProgress, signal }) {
       if (signal.aborted) reject(new DOMException('Avbruten', 'AbortError'));
       else if (xhr.status === 0) reject(new UploadError(0, 'Nätet försvann.'));
       else if (xhr.status < 400) resolve(xhr);
-      else reject(new UploadError(xhr.status, errorText(xhr)));
+      else reject(errorOf(xhr));
     };
     xhr.send(body);
   });
 }
 
-function errorText(xhr) {
-  try {
-    const { error } = JSON.parse(xhr.responseText);
-    if (error.errors?.[0]?.reason === 'quotaExceeded') return 'Dagens kvot för uppladdningar är slut.';
-    return error.message.replace(/<[^>]+>/g, '');
-  } catch {
-    return `YouTube svarade med fel ${xhr.status}.`;
-  }
+/** YouTubes egen text är lång och på engelska, så den hamnar bara i loggen. */
+function errorOf(xhr) {
+  let reason = null;
+  try { reason = JSON.parse(xhr.responseText).error.errors?.[0]?.reason ?? null; } catch { /* felsidor kan vara HTML */ }
+  console.warn('YouTube', xhr.status, xhr.responseText);
+  return new UploadError(xhr.status, `YouTube svarade med ett fel (${reason ?? xhr.status}).`, reason);
 }
 
 /** Skickar filen, eller resten av den. Returnerar videons id. */
@@ -174,6 +173,8 @@ export const needsUpload = (clip) => clip.type === 'video' && clip.status === 'd
 export const knowsNetwork = () => navigator.connection?.type !== undefined;
 const onMobileData = () => navigator.connection?.type === 'cellular';
 
+const failedText = (count) => (count ? [`${count} klipp kunde inte laddas upp. Prova att synka igen.`] : []);
+
 let running = null;
 export const cancelUpload = () => running?.abort();
 
@@ -187,8 +188,8 @@ export async function uploadSession(sessionId) {
     return;
   }
   const { signal } = running = new AbortController();
-  const errors = [];
   let uploaded = 0;
+  let failed = 0;
   setJob(key, { running: true, text: 'Förbereder uppladdning …' });
   try {
     await keepingAwake(async () => {
@@ -209,22 +210,30 @@ export async function uploadSession(sessionId) {
           });
           if (done) uploaded++;
         } catch (e) {
-          // Fel på en fil stoppar inte de andra. Inloggning, kvot och nät gäller alla.
-          if (!(e instanceof UploadError) || [0, 401, 403].includes(e.status) || e.status >= 500) throw e;
-          errors.push(e.message);
+          // Fel på en fil stoppar inte de andra. Inloggning, dygnsgräns och nät gäller alla.
+          if (!(e instanceof UploadError) || isDailyLimit(e.reason) || [0, 401, 403].includes(e.status) || e.status >= 500) throw e;
+          failed++;
         }
       }
     });
-    setJob(key, { errors, text: `Uppladdat till YouTube: ${uploaded} klipp.` });
+    setJob(key, { errors: failedText(failed), text: `Uppladdat till YouTube: ${uploaded} klipp.` });
   } catch (e) {
     if (e.name === 'AbortError') {
       setJob(key, { text: 'Uppladdningen är stoppad. Den fortsätter där den slutade när du trycker igen.' });
       return;
     }
+    if (isDailyLimit(e.reason)) {
+      const left = (await db.clipsOf(sessionId)).filter(needsUpload).length;
+      setJob(key, {
+        errors: [`YouTubes dygnsgräns är nådd. ${left} klipp återstår. Synka igen om ett dygn.`],
+        text: `Uppladdat till YouTube: ${uploaded} klipp.`,
+      });
+      return;
+    }
     console.error(e);
     if (e.status === 401) youtubeSettings.set({ token: null, expiresAt: 0 });
     setJob(key, {
-      errors: [...errors, e.message],
+      errors: [...failedText(failed), e instanceof UploadError ? e.message : 'Något gick fel i appen.'],
       text: e.status === 401 ? 'Tryck på knappen för att logga in igen. Uppladdningen fortsätter sedan.' : 'Uppladdningen avbröts. Tryck igen för att fortsätta.',
     });
   } finally {

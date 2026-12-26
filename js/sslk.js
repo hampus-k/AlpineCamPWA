@@ -80,6 +80,9 @@ export function videoTitle(racer, session, runNumber) {
 export const videoDescription = (session) => ['Inspelad med AlpineCam', session.location,
   ['SL', 'GS', 'SG'].includes(session.discipline) && DISCIPLINES[session.discipline].code, session.date].filter(Boolean).join(' · ');
 
+/** Felkoder som gäller alla klipp till nästa dygn: kanalens gräns för antal videor, och appens kvot hos YouTube. */
+export const isDailyLimit = (reason) => ['uploadLimitExceeded', 'quotaExceeded', 'dailyLimitExceeded'].includes(reason);
+
 /** Vad som ska hända med klippets film: null, 'create', 'update' eller 'delete'. */
 export function videoAction(clip, racer) {
   const wanted = clip.youtubeId && racer?.sslkId;
